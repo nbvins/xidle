@@ -30,6 +30,7 @@
 #include <X11/extensions/scrnsaver.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <errno.h>
 #include <err.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -73,6 +74,7 @@ struct xinfo {
 	int		 saved_interval;
 	int		 saved_pref_blank;
 	int		 saved_allow_exp;
+	int		 saver_changed;
 };
 
 struct	xinfo x;
@@ -96,7 +98,7 @@ extern char *__progname;
 void	action(struct xinfo *, char **);
 void	close_x(struct xinfo *);
 Bool	getres(XrmValue *, const XrmDatabase, const char *, const char *);
-void    init_x(struct xinfo *, int, int, int);
+void	init_x(struct xinfo *, int, int, int);
 void	handler(int);
 void	parse_opts(int, char **, Display **, int *, int *, int *, int *,
 	    char **);
@@ -164,6 +166,7 @@ init_x(struct xinfo *xi, int position, int area, int timeout)
 
 		XSetScreenSaver(dpy, timeout, 0, DontPreferBlanking,
 		    DontAllowExposures);
+		xi->saver_changed = 1;
 	}
 }
 
@@ -171,8 +174,10 @@ init_x(struct xinfo *xi, int position, int area, int timeout)
 void
 close_x(struct xinfo *xi)
 {
-	XSetScreenSaver(xi->dpy, xi->saved_timeout, xi->saved_interval,
-	    xi->saved_pref_blank, xi->saved_allow_exp);
+	if (xi->saver_changed)
+		XSetScreenSaver(xi->dpy, xi->saved_timeout,
+		    xi->saved_interval, xi->saved_pref_blank,
+		    xi->saved_allow_exp);
 	XDestroyWindow(xi->dpy, xi->win);
 	XCloseDisplay(xi->dpy);
 }
@@ -181,17 +186,22 @@ close_x(struct xinfo *xi)
 void
 action(struct xinfo *xi, char **args)
 {
-	int dumb;
+	pid_t pid, wpid;
+	int status;
 
-	switch (fork()) {
+	switch (pid = fork()) {
 	case -1:
 		err(1, "fork");
 	case 0:
 		setsid();
 		execv(*args, args);
-		exit(1);
+		_exit(1);
 	default:
-		wait(&dumb);
+		do {
+			wpid = waitpid(pid, &status, 0);
+		} while (wpid == -1 && errno == EINTR);
+		if (wpid == -1)
+			err(1, "waitpid");
 		XSync(xi->dpy, True);
 		break;
 	}
@@ -208,7 +218,7 @@ handler(int sig)
 	ev.window = x.win;
 	if (sig == SIGUSR1)
 		ev.message_type = XIDLE_LOCK;
-	else 
+	else
 		ev.message_type = XIDLE_DIE;
 	ev.format = 8;
 	XSendEvent(x.dpy, x.win, False, 0L, (XEvent *)&ev);
@@ -313,6 +323,9 @@ parse_opts(int argc, char **argv, Display **dpy, int *area, int *delay,
 		/* Should be the last :) */
 		program = (char *)value.addr;
 	}
+
+	if ((program = strdup(program)) == NULL)
+		err(1, "strdup");
 
 	for (ap = args; ap < &args[9] &&
 	    (*ap = strsep(&program, " ")) != NULL;) {
