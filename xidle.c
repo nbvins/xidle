@@ -35,10 +35,12 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <paths.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "compat.h"	/* compatibility definitions */
@@ -77,7 +79,10 @@ struct xinfo {
 	int		 saver_changed;
 };
 
-struct	xinfo x;
+static struct xinfo x;
+
+static int sigfd[2];
+static volatile sig_atomic_t sigflags;
 
 static XrmOptionDescRec fopts[] = {
 	{ "-area",	".area",	XrmoptionSepArg,	(caddr_t)NULL },
@@ -95,19 +100,22 @@ static XrmOptionDescRec fopts[] = {
 
 extern char *__progname;
 
-void	action(struct xinfo *, char **);
-void	close_x(struct xinfo *);
-Bool	getres(XrmValue *, const XrmDatabase, const char *, const char *);
-void	init_x(struct xinfo *, int, int, int);
-void	handler(int);
-void	parse_opts(int, char **, Display **, int *, int *, int *, int *,
-	    char **);
-int	str2pos(const char *);
-__dead void	usage(void);
+static void	action(struct xinfo *, char **);
+static void	close_x(struct xinfo *);
+static void	check_signals(struct xinfo *, char **);
+static void	wait_delay(int, struct xinfo *, char **);
+static Bool	getres(XrmValue *, const XrmDatabase, const char *,
+		    const char *);
+static void	init_x(struct xinfo *, int, int, int);
+static void	handler(int);
+static void	parse_opts(int, char **, Display **, int *, int *, int *,
+		    int *, char **);
+static int	str2pos(const char *);
+static __dead void usage(void);
 
 
-__dead void
-usage()
+static __dead void
+usage(void)
 {
 	fprintf(stderr, "Usage:\n%s %s\n", __progname,
 	    "[-area pixels] [-delay secs] [-display host:dpy] "
@@ -116,7 +124,7 @@ usage()
 }
 
 
-void
+static void
 init_x(struct xinfo *xi, int position, int area, int timeout)
 {
 	XSetWindowAttributes attr;
@@ -171,7 +179,7 @@ init_x(struct xinfo *xi, int position, int area, int timeout)
 }
 
 
-void
+static void
 close_x(struct xinfo *xi)
 {
 	if (xi->saver_changed)
@@ -183,7 +191,7 @@ close_x(struct xinfo *xi)
 }
 
 
-void
+static void
 action(struct xinfo *xi, char **args)
 {
 	pid_t pid, wpid;
@@ -208,25 +216,125 @@ action(struct xinfo *xi, char **args)
 }
 
 
-void
+static void
 handler(int sig)
 {
-	XClientMessageEvent ev;
+	int save_errno = errno;
 
-	ev.type = ClientMessage;
-	ev.display = x.dpy;
-	ev.window = x.win;
 	if (sig == SIGUSR1)
-		ev.message_type = XIDLE_LOCK;
+		sigflags |= XIDLE_LOCK;
 	else
-		ev.message_type = XIDLE_DIE;
-	ev.format = 8;
-	XSendEvent(x.dpy, x.win, False, 0L, (XEvent *)&ev);
-	XFlush(x.dpy);
+		sigflags |= XIDLE_DIE;
+
+	(void)write(sigfd[1], "", 1);
+	errno = save_errno;
 }
 
 
-int
+static void
+check_signals(struct xinfo *xi, char **args)
+{
+	sigset_t set, oset;
+	sig_atomic_t flags;
+	char buf[32];
+	ssize_t n;
+
+	sigemptyset(&set);
+	sigaddset(&set, SIGINT);
+	sigaddset(&set, SIGTERM);
+	sigaddset(&set, SIGUSR1);
+	if (sigprocmask(SIG_BLOCK, &set, &oset) == -1)
+		err(1, "sigprocmask");
+
+	for (;;) {
+		n = read(sigfd[0], buf, sizeof(buf));
+		if (n > 0)
+			continue;
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n == -1 &&
+		    (errno == EAGAIN || errno == EWOULDBLOCK))
+			break;
+		if (n == -1)
+			err(1, "read");
+		break;
+	}
+
+	flags = sigflags;
+	sigflags = 0;
+
+	if (sigprocmask(SIG_SETMASK, &oset, NULL) == -1)
+		err(1, "sigprocmask");
+
+	if (flags & XIDLE_DIE) {
+		close_x(xi);
+		exit(0);
+	}
+	if (flags & XIDLE_LOCK)
+		action(xi, args);
+}
+
+static void
+wait_delay(int delay, struct xinfo *xi, char **args)
+{
+	struct timespec deadline, now;
+	struct pollfd pfd;
+	time_t sec;
+	long nsec;
+	int timeout, n;
+
+	if (delay <= 0)
+		return;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &deadline) == -1)
+		err(1, "clock_gettime");
+
+	deadline.tv_sec += delay;
+
+	pfd.fd = sigfd[0];
+	pfd.events = POLLIN;
+
+	for (;;) {
+		if (clock_gettime(CLOCK_MONOTONIC, &now) == -1)
+			err(1, "clock_gettime");
+
+		sec = deadline.tv_sec - now.tv_sec;
+		nsec = deadline.tv_nsec - now.tv_nsec;
+
+		if (nsec < 0) {
+			sec--;
+			nsec += 1000000000L;
+		}
+
+		if (sec < 0 || (sec == 0 && nsec == 0))
+			break;
+
+		if (sec > INT_MAX / 1000 ||
+		    (sec == INT_MAX / 1000 &&
+		    nsec > (INT_MAX % 1000) * 1000000L))
+			timeout = INT_MAX;
+		else
+			timeout = sec * 1000 +
+			    (nsec + 999999L) / 1000000L;
+
+		n = poll(&pfd, 1, timeout);
+		if (n == -1) {
+			if (errno == EINTR)
+				continue;
+			err(1, "poll");
+		}
+		if (n == 0)
+			continue;
+
+		if (pfd.revents & (POLLERR|POLLHUP|POLLNVAL))
+			errx(1, "signal pipe");
+
+		if (pfd.revents & POLLIN)
+			check_signals(xi, args);
+	}
+}
+
+static int
 str2pos(const char *src)
 {
 	static struct {
@@ -248,7 +356,7 @@ str2pos(const char *src)
 }
 
 
-Bool
+static Bool
 getres(XrmValue *value, const XrmDatabase rdb, const char *rname,
     const char *cname)
 {
@@ -260,7 +368,7 @@ getres(XrmValue *value, const XrmDatabase rdb, const char *rname,
 }
 
 
-void
+static void
 parse_opts(int argc, char **argv, Display **dpy, int *area, int *delay,
     int *timeout, int *position, char **args)
 {
@@ -345,6 +453,9 @@ main(int argc, char **argv)
 #ifndef DEBUG
 	int fd;
 #endif
+	int i, n;
+	struct sigaction sa;
+	struct pollfd pfd[2];
 	u_long last_serial = 0;
 
 	parse_opts(argc, argv, &x.dpy, &area, &delay, &timeout,
@@ -358,10 +469,6 @@ main(int argc, char **argv)
 
 	init_x(&x, position, area, timeout);
 
-	signal(SIGINT, handler);
-	signal(SIGTERM, handler);
-	signal(SIGUSR1, handler);
-
 #ifndef DEBUG
 	fd = open(_PATH_DEVNULL, O_RDWR);
 	if (fd < 0)
@@ -373,12 +480,66 @@ main(int argc, char **argv)
 		close(fd);
 #endif
 
+	if (pipe(sigfd) == -1)
+		err(1, "pipe");
+
+	for (i = 0; i < 2; i++) {
+		if (sigfd[i] <= STDERR_FILENO) {
+			n = fcntl(sigfd[i], F_DUPFD, STDERR_FILENO + 1);
+			if (n == -1)
+				err(1, "fcntl");
+			close(sigfd[i]);
+			sigfd[i] = n;
+		}
+		if (fcntl(sigfd[i], F_SETFL, O_NONBLOCK) == -1 ||
+		    fcntl(sigfd[i], F_SETFD, FD_CLOEXEC) == -1)
+			err(1, "fcntl");
+	}
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = handler;
+	sigemptyset(&sa.sa_mask);
+	sigaddset(&sa.sa_mask, SIGINT);
+	sigaddset(&sa.sa_mask, SIGTERM);
+	sigaddset(&sa.sa_mask, SIGUSR1);
+	if (sigaction(SIGINT, &sa, NULL) == -1 ||
+	    sigaction(SIGTERM, &sa, NULL) == -1 ||
+	    sigaction(SIGUSR1, &sa, NULL) == -1)
+		err(1, "sigaction");
+
 	if (pledge("stdio proc exec", NULL) == -1)
 		err(1, "pledge");
 
 	for (;;) {
 		XEvent ev;
 		u_long mask;
+
+		if (sigflags)
+			check_signals(&x, args);
+
+		if (XPending(x.dpy) == 0) {
+			pfd[0].fd = XConnectionNumber(x.dpy);
+			pfd[0].events = POLLIN;
+			pfd[1].fd = sigfd[0];
+			pfd[1].events = POLLIN;
+
+			n = poll(pfd, 2, -1);
+			if (n == -1) {
+				if (errno == EINTR)
+					continue;
+				err(1, "poll");
+			}
+			if (pfd[0].revents &
+			    (POLLERR|POLLHUP|POLLNVAL))
+				errx(1, "X connection");
+			if (pfd[1].revents &
+			    (POLLERR|POLLHUP|POLLNVAL))
+				errx(1, "signal pipe");
+			if (pfd[1].revents & POLLIN)
+				check_signals(&x, args);
+
+			continue;
+		}
 
 		XNextEvent(x.dpy, &ev);
 
@@ -412,16 +573,8 @@ main(int argc, char **argv)
 			XMapRaised(x.dpy, x.win);
 			break;
 
-		case ClientMessage:
-			if (ev.xclient.message_type == XIDLE_DIE) {
-				close_x(&x);
-				exit(0);
-			} else if (ev.xclient.message_type == XIDLE_LOCK)
-				action(&x, args);
-			break;
-
 		case EnterNotify:
-			sleep(delay);
+			wait_delay(delay, &x, args);
 
 			XQueryPointer(x.dpy, x.win, &ev.xcrossing.root,
 			    &ev.xcrossing.window,
