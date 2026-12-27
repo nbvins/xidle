@@ -45,17 +45,3 @@ upper-left corner and executes the default lock program.
 The `-program` option specifies the program to execute. The
 `-timeout` option enables activation after the X11 screen saver
 timeout expires.
-
-## Configuration
-
-Options can also be specified through the X resource database.
-
-The resource class is `XIdle`.
-
-For example:
-
-    xidle.area:       2
-    xidle.delay:      2
-    xidle.position:   nw
-    xidle.program:    /usr/local/bin/xlock
-    xidle.timeout:    0
