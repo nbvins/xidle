@@ -1,0 +1,59 @@
+# xidle
+
+`xidle` is a small X11 utility that runs a program when the mouse
+pointer enters a designated screen corner or when the X11 screen
+saver timeout expires.
+
+## Requirements
+
+- X11
+- XScreenSaver extension (Xss)
+- A C compiler and make
+
+## Building
+
+Run:
+
+    ./configure
+    make
+
+To install:
+
+    make install
+
+By default, `xidle` is installed under `/usr/local`.
+
+The installation prefix can be changed with:
+
+    ./configure --prefix=/usr
+
+The X11 installation can be specified explicitly:
+
+    ./configure --with-x11=/usr/X11R7
+
+## Usage
+
+    xidle [-area pixels] [-delay secs] [-display host:dpy] \
+          [-no | -ne | -nw | -se | -sw] \
+          [-program path] [-timeout secs]
+
+By default, `xidle` activates when the pointer enters the
+upper-left corner and executes `$PREFIX/bin/xlock`.
+
+The `-program` option specifies the program to execute. The
+`-timeout` option enables activation after the X11 screen saver
+timeout expires.
+
+## Configuration
+
+Options can also be specified through the X resource database.
+
+The resource class is `XIdle`.
+
+For example:
+
+    xidle.area:       2
+    xidle.delay:      2
+    xidle.position:   nw
+    xidle.program:    /usr/local/bin/xlock
+    xidle.timeout:    0

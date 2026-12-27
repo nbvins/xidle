@@ -1,0 +1,155 @@
+#!/bin/sh
+#
+# Configure xidle.
+#
+
+PREFIX=${PREFIX:-/usr/local}
+MANDIR=${MANDIR:-}
+X11BASE=${X11BASE:-}
+
+CC=${CC:-cc}
+CFLAGS=${CFLAGS:--O2}
+CPPFLAGS=${CPPFLAGS:-}
+LDFLAGS=${LDFLAGS:-}
+
+die()
+{
+	echo "configure: $*" >&2
+	exit 1
+}
+
+usage()
+{
+	echo "usage: ./configure [options]"
+	echo "  --prefix=PATH       installation prefix"
+	echo "  --mandir=PATH       manual page directory"
+	echo "  --with-x11=PATH     X11 installation directory"
+	echo "  --help              display this help"
+	exit 0
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--prefix=*)
+		PREFIX=${1#*=}
+		;;
+	--prefix)
+		[ $# -ge 2 ] || die "missing argument for --prefix"
+		PREFIX=$2
+		shift
+		;;
+	--mandir=*)
+		MANDIR=${1#*=}
+		;;
+	--mandir)
+		[ $# -ge 2 ] || die "missing argument for --mandir"
+		MANDIR=$2
+		shift
+		;;
+	--with-x11=*)
+		X11BASE=${1#*=}
+		;;
+	--with-x11)
+		[ $# -ge 2 ] || die "missing argument for --with-x11"
+		X11BASE=$2
+		shift
+		;;
+	--help|-h)
+		usage
+		;;
+	*)
+		die "unknown option: $1"
+		;;
+	esac
+	shift
+done
+
+srcdir=$(CDPATH= cd -P "$(dirname "$0")" && pwd) || exit 1
+
+[ -n "$MANDIR" ] || MANDIR=$PREFIX/man
+
+# Find X11.
+if [ -z "$X11BASE" ]; then
+	for d in "$PREFIX/X11" /usr/X11R7 /usr/X11R6 \
+	    /usr/X11 /opt/X11 /usr; do
+		if [ -f "$d/include/X11/Xlib.h" ] &&
+		    { [ -d "$d/lib" ] || [ -d "$d/lib64" ]; }; then
+			X11BASE=$d
+			break
+		fi
+	done
+fi
+
+[ -n "$X11BASE" ] || die "cannot find X11; use --with-x11=PATH"
+[ -f "$X11BASE/include/X11/Xlib.h" ] ||
+	die "X11 headers not found in $X11BASE"
+
+if [ -d "$X11BASE/lib" ]; then
+	X11LIBDIR=$X11BASE/lib
+elif [ -d "$X11BASE/lib64" ]; then
+	X11LIBDIR=$X11BASE/lib64
+else
+	die "X11 libraries not found in $X11BASE"
+fi
+
+# Platform-specific settings.
+OS=$(uname -s)
+
+COMPAT_CFLAGS=
+STRTONUM_OBJS=build/strtonum.o
+
+case "$OS" in
+NetBSD)
+	COMPAT_CFLAGS="-D_OPENBSD_SOURCE -DHAVE_STRTONUM"
+	STRTONUM_OBJS=
+	;;
+OpenBSD|FreeBSD|DragonFly|Darwin)
+	COMPAT_CFLAGS=-DHAVE_STRTONUM
+	STRTONUM_OBJS=
+	;;
+SunOS)
+	if [ "$(uname -o)" = illumos ]; then
+		COMPAT_CFLAGS=-DHAVE_STRTONUM
+		STRTONUM_OBJS=
+	fi
+	;;
+esac
+
+# Escape values for sed.
+sed_quote()
+{
+	printf '%s\n' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
+mkdir -p build || die "cannot create build directory"
+
+# Set installation prefix in source and manual page.
+sed "s|/usr/local|$(sed_quote "$PREFIX")|g" \
+	"$srcdir/xidle.c" > build/xidle.c ||
+	die "cannot generate build/xidle.c"
+
+sed "s|/usr/local|$(sed_quote "$PREFIX")|g" \
+	"$srcdir/xidle.1" > build/xidle.1 ||
+	die "cannot generate build/xidle.1"
+
+# Generate Makefile.
+sed \
+	-e "s|@srcdir@|$(sed_quote "$srcdir")|g" \
+	-e "s|@PREFIX@|$(sed_quote "$PREFIX")|g" \
+	-e "s|@MANDIR@|$(sed_quote "$MANDIR")|g" \
+	-e "s|@X11BASE@|$(sed_quote "$X11BASE")|g" \
+	-e "s|@X11LIBDIR@|$(sed_quote "$X11LIBDIR")|g" \
+	-e "s|@CC@|$(sed_quote "$CC")|g" \
+	-e "s|@CFLAGS@|$(sed_quote "$CFLAGS")|g" \
+	-e "s|@CPPFLAGS@|$(sed_quote "$CPPFLAGS")|g" \
+	-e "s|@LDFLAGS@|$(sed_quote "$LDFLAGS")|g" \
+	-e "s|@COMPAT_CFLAGS@|$(sed_quote "$COMPAT_CFLAGS")|g" \
+	-e "s|@STRTONUM_CFLAGS@|$(sed_quote "$STRTONUM_CFLAGS")|g" \
+	-e "s|@STRTONUM_OBJS@|$(sed_quote "$STRTONUM_OBJS")|g" \
+	"$srcdir/Makefile.in" > Makefile ||
+	die "cannot generate Makefile"
+
+echo "Configuration complete."
+echo "  PREFIX:  $PREFIX"
+echo "  MANDIR:  $MANDIR"
+echo "  X11BASE: $X11BASE"
