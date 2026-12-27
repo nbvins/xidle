@@ -37,15 +37,12 @@ To install:
 
     make install
 
-By default, `xidle` is installed under `/usr/local`.
+Some options may be selected at configure time:
 
-The installation prefix can be changed with:
-
-    ./configure --prefix=/usr
-
-The X11 installation can be specified explicitly:
-
-    ./configure --with-x11=/usr/X11R7
+* `--prefix=/usr/local` installation prefix
+* `--with-x11=/usr/X11R6` path to Xorg files.
+* `--with-lock-program=/usr/X11R6/bin/xlock` preferred lock program.
+* `--enable-debug` debug info.
 
 ## Usage
 
