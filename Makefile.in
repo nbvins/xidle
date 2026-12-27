@@ -1,17 +1,16 @@
 PREFIX		= @PREFIX@
+BINDIR		= @PREFIX@/bin
 MANDIR		= @MANDIR@
 X11BASE		= @X11BASE@
 X11LIBDIR	= @X11LIBDIR@
 srcdir		= @srcdir@
 
 CC		= @CC@
-CFLAGS		= @CFLAGS@ -Wall -Wextra
+CFLAGS		= @CFLAGS@ -Wall -Wextra @DEBUG_CFLAGS@
 CPPFLAGS	= @CPPFLAGS@ -I$(srcdir)/compat -I$(X11BASE)/include \
 		  @COMPAT_CFLAGS@
-LDFLAGS		= @LDFLAGS@ -L$(X11LIBDIR)
+LDFLAGS		= @LDFLAGS@ -Wl,-rpath,$(X11LIBDIR) -L$(X11LIBDIR)
 LIBS		= -lXss -lXext -lX11 -lxcb -lXau -lXdmcp
-
-BINDIR		= $(PREFIX)/bin
 
 INSTALL		?= install
 INSTALL_PROGRAM	?= $(INSTALL) -m 755
@@ -27,12 +26,10 @@ $(PROG): $(OBJS)
 
 build/xidle.o: build/xidle.c $(srcdir)/compat/compat.h \
     $(srcdir)/compat/strtonum.h
-	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c build/xidle.c -o $@
 
 build/strtonum.o: $(srcdir)/compat/strtonum.c \
     $(srcdir)/compat/strtonum.h
-	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $(srcdir)/compat/strtonum.c -o $@
 
 install: install-bin install-man
@@ -50,10 +47,11 @@ uninstall:
 	rm -f $(DESTDIR)$(MANDIR)/man1/$(PROG).1
 
 clean:
-	rm -f $(PROG) build/*.o Makefile
+	rm -f $(PROG) build/*.o
 
 distclean: clean
-	rm -rf build
+	rm -f Makefile build/xidle.c build/xidle.1
+	-rmdir build
 
 .PHONY: all install install-bin install-man
 .PHONY: uninstall clean distclean

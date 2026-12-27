@@ -1,8 +1,12 @@
 # xidle
 
-`xidle` is a small X11 utility that runs a program when the mouse
+`xidle(1)` is a small X11 utility that runs a program when the mouse
 pointer enters a designated screen corner or when the X11 screen
 saver timeout expires.
+
+This is a lightly modified portable fork of the OpenBSD xidle sources.
+It is kept in sync with OpenBSD CVS, with a small set of local changes
+for portability, compatibility and bug fixes.
 
 ## Requirements
 

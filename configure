@@ -12,6 +12,9 @@ CFLAGS=${CFLAGS:--O2}
 CPPFLAGS=${CPPFLAGS:-}
 LDFLAGS=${LDFLAGS:-}
 
+# Disable diagnostic output.
+DEBUG_CFLAGS=
+
 die()
 {
 	echo "configure: $*" >&2
@@ -24,6 +27,8 @@ usage()
 	echo "  --prefix=PATH       installation prefix"
 	echo "  --mandir=PATH       manual page directory"
 	echo "  --with-x11=PATH     X11 installation directory"
+	echo "  --enable-debug      enable diagnostic output"
+	echo "  --disable-debug     disable diagnostic output"
 	echo "  --help              display this help"
 	exit 0
 }
@@ -53,6 +58,12 @@ while [ $# -gt 0 ]; do
 		[ $# -ge 2 ] || die "missing argument for --with-x11"
 		X11BASE=$2
 		shift
+		;;
+	--enable-debug)
+		DEBUG_CFLAGS=-DDEBUG
+		;;
+	--disable-debug)
+		DEBUG_CFLAGS=
 		;;
 	--help|-h)
 		usage
@@ -144,7 +155,7 @@ sed \
 	-e "s|@CPPFLAGS@|$(sed_quote "$CPPFLAGS")|g" \
 	-e "s|@LDFLAGS@|$(sed_quote "$LDFLAGS")|g" \
 	-e "s|@COMPAT_CFLAGS@|$(sed_quote "$COMPAT_CFLAGS")|g" \
-	-e "s|@STRTONUM_CFLAGS@|$(sed_quote "$STRTONUM_CFLAGS")|g" \
+	-e "s|@DEBUG_CFLAGS@|$(sed_quote "$DEBUG_CFLAGS")|g" \
 	-e "s|@STRTONUM_OBJS@|$(sed_quote "$STRTONUM_OBJS")|g" \
 	"$srcdir/Makefile.in" > Makefile ||
 	die "cannot generate Makefile"
