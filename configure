@@ -87,6 +87,7 @@ while [ $# -gt 0 ]; do
 done
 
 srcdir=$(CDPATH= cd -P "$(dirname "$0")" && pwd) || exit 1
+BUILDDIR=$srcdir/build
 
 [ -n "$MANDIR" ] || MANDIR=$PREFIX/man
 [ -n "$LOCK_PROGRAM" ] || LOCK_PROGRAM=$PREFIX/bin/xlock
@@ -119,7 +120,7 @@ fi
 OS=$(uname -s)
 
 COMPAT_CFLAGS=
-STRTONUM_OBJS=build/strtonum.o
+STRTONUM_OBJS=$BUILDDIR/strtonum.o
 
 case "$OS" in
 NetBSD)
@@ -144,25 +145,25 @@ sed_quote()
 	printf '%s\n' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
-mkdir -p build || die "cannot create build directory"
+mkdir -p "$BUILDDIR" || die "cannot create build directory"
 
 # Set installation prefix and lock program in build source.
-
 sed \
 	-e 's|/usr/local/bin/xlock|@LOCK_PROGRAM@|g' \
 	-e "s|/usr/local|$(sed_quote "$PREFIX")|g" \
 	-e "s|@LOCK_PROGRAM@|$(sed_quote "$LOCK_PROGRAM")|g" \
-	"$srcdir/xidle.c" > build/xidle.c ||
+	"$srcdir/xidle.c" > "$BUILDDIR/xidle.c" ||
 	die "cannot generate build/xidle.c"
 
 # Set installation prefix in manual page.
 sed "s|/usr/local|$(sed_quote "$PREFIX")|g" \
-	"$srcdir/xidle.1" > build/xidle.1 ||
+	"$srcdir/xidle.1" > "$BUILDDIR/xidle.1" ||
 	die "cannot generate build/xidle.1"
 
 # Generate Makefile.
 sed \
 	-e "s|@srcdir@|$(sed_quote "$srcdir")|g" \
+	-e "s|@BUILDDIR@|$(sed_quote "$BUILDDIR")|g" \
 	-e "s|@PREFIX@|$(sed_quote "$PREFIX")|g" \
 	-e "s|@MANDIR@|$(sed_quote "$MANDIR")|g" \
 	-e "s|@X11BASE@|$(sed_quote "$X11BASE")|g" \

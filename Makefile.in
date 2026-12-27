@@ -4,6 +4,7 @@ MANDIR		= @MANDIR@
 X11BASE		= @X11BASE@
 X11LIBDIR	= @X11LIBDIR@
 srcdir		= @srcdir@
+BUILDDIR	= @BUILDDIR@
 
 CC		= @CC@
 CFLAGS		= @CFLAGS@ -Wall -Wextra @DEBUG_CFLAGS@
@@ -17,18 +18,18 @@ INSTALL_PROGRAM	?= $(INSTALL) -m 755
 INSTALL_MAN	?= $(INSTALL) -m 644
 
 PROG		= xidle
-OBJS		= build/xidle.o @STRTONUM_OBJS@
+OBJS		= $(BUILDDIR)/xidle.o @STRTONUM_OBJS@
 
 all: $(PROG)
 
 $(PROG): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
 
-build/xidle.o: build/xidle.c $(srcdir)/compat/compat.h \
+$(BUILDDIR)/xidle.o: $(BUILDDIR)/xidle.c $(srcdir)/compat/compat.h \
     $(srcdir)/compat/strtonum.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c build/xidle.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $(BUILDDIR)/xidle.c -o $@
 
-build/strtonum.o: $(srcdir)/compat/strtonum.c \
+$(BUILDDIR)/strtonum.o: $(srcdir)/compat/strtonum.c \
     $(srcdir)/compat/strtonum.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $(srcdir)/compat/strtonum.c -o $@
 
@@ -40,18 +41,18 @@ install-bin: $(PROG)
 
 install-man: install-bin
 	mkdir -p $(DESTDIR)$(MANDIR)/man1
-	$(INSTALL_MAN) build/xidle.1 $(DESTDIR)$(MANDIR)/man1/$(PROG).1
+	$(INSTALL_MAN) $(BUILDDIR)/xidle.1 $(DESTDIR)$(MANDIR)/man1/$(PROG).1
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(PROG)
 	rm -f $(DESTDIR)$(MANDIR)/man1/$(PROG).1
 
 clean:
-	rm -f $(PROG) build/*.o
+	rm -f $(PROG) $(BUILDDIR)/*.o
 
 distclean: clean
-	rm -f Makefile build/xidle.c build/xidle.1
-	-rmdir build
+	rm -f Makefile $(BUILDDIR)/xidle.c $(BUILDDIR)/xidle.1
+	-rmdir $(BUILDDIR)
 
 .PHONY: all install install-bin install-man
 .PHONY: uninstall clean distclean
