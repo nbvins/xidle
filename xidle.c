@@ -603,7 +603,8 @@ main(int argc, char **argv)
 				 * Was for real or due to terminal
 				 * switching or a locking program?
 				 */
-				if (timeout > 0 && se->forced == False)
+				if (timeout > 0 && se->forced == False &&
+    				    se->state == ScreenSaverOn)
 					action(&x, args);
 			}
 			break;
