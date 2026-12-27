@@ -10,16 +10,6 @@ handling and portability.
 
 It is kept in sync with OpenBSD CVS.
 
-## Supported platforms
-
-* OpenBSD, NetBSD, FreeBSD
-* Linux
-* Solaris
-* macOS
-
-More may be added by adjusting the configure script, and optionally
-adding the required support in `compat/`.
-
 ## Requirements
 
 - X11
@@ -33,16 +23,15 @@ Run:
     ./configure
     make
 
+The installation prefix and default lock program may be selected at
+configure time. 
+For a list of available options, run:
+
+    ./configure --help
+
 To install:
 
     make install
-
-Some options may be selected at configure time:
-
-* `--prefix=/usr/local` installation prefix
-* `--with-x11=/usr/X11R6` path to Xorg files.
-* `--with-lock-program=/usr/X11R6/bin/xlock` preferred lock program.
-* `--enable-debug` debug info.
 
 ## Usage
 
@@ -51,7 +40,7 @@ Some options may be selected at configure time:
           [-program path] [-timeout secs]
 
 By default, `xidle` activates when the pointer enters the
-upper-left corner and executes `$PREFIX/bin/xlock`.
+upper-left corner and executes the default lock program.
 
 The `-program` option specifies the program to execute. The
 `-timeout` option enables activation after the X11 screen saver
